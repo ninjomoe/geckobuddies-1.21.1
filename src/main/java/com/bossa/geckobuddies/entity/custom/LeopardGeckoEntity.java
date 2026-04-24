@@ -33,8 +33,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     public static AttributeSupplier.Builder createAttributes() {
         return Animal.createLivingAttributes()
-                .add(Attributes.MAX_HEALTH, 10.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.25D)
+                .add(Attributes.MAX_HEALTH, 20.0D)
+                .add(Attributes.MOVEMENT_SPEED, 0.15D)
                 .add(Attributes.FOLLOW_RANGE, 16.0D);
     }
 
@@ -120,7 +120,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sit", Animation.LoopType.LOOP));
         }
 
-        if (animationState.isMoving()) {
+        // Use a more sensitive movement check since the walk speed is very low
+        if (animationState.getLimbSwingAmount() > 0.01F || animationState.getLimbSwingAmount() < -0.01F) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.walk", Animation.LoopType.LOOP));
         }
 
