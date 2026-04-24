@@ -21,6 +21,8 @@ import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.*;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
+import javax.annotation.Nullable;
+
 public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
@@ -38,9 +40,10 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     public boolean isFood(ItemStack stack) {
-        return stack.is(Items.SLIME_BALL);
+        return stack.is(Items.SPIDER_EYE);
     }
 
+    @Nullable
     @Override
     public AgeableMob getBreedOffspring(ServerLevel level, AgeableMob otherParent) {
         return GeckoBuddies.LEOPARD_GECKO.get().create(level);
@@ -55,18 +58,25 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new PanicGoal(this, 1.25D));
-        this.goalSelector.addGoal(2, new SitWhenOrderedToGoal(this));
-        this.goalSelector.addGoal(3, new FollowOwnerGoal(this, 1.0D, 10.0F, 2.0F));
-        this.goalSelector.addGoal(4, new TemptGoal(this, 1.2D, Ingredient.of(Items.SLIME_BALL), false));
-        this.goalSelector.addGoal(5, new RandomStrollGoal(this, 1.0D));
-        this.goalSelector.addGoal(6, new RandomLookAroundGoal(this));
+        this.goalSelector.addGoal(2, new BreedGoal(this, 1.0D));
+        this.goalSelector.addGoal(3, new SitWhenOrderedToGoal(this));
+        this.goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.0D, 10.0F, 2.0F));
+        this.goalSelector.addGoal(5, new TemptGoal(this, 1.2D, Ingredient.of(Items.SPIDER_EYE), false));
+        this.goalSelector.addGoal(6, new RandomStrollGoal(this, 1.0D));
+        this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         ItemStack itemstack = player.getItemInHand(hand);
 
-        if (itemstack.is(Items.SLIME_BALL) && !this.isTame()) {
+        if (this.isFood(itemstack) && this.getAge() == 0 && !this.isInLove() && this.isTame()) {
+            this.usePlayerItem(player, hand, itemstack);
+            this.setInLove(player);
+            return InteractionResult.SUCCESS;
+        }
+
+        if (itemstack.is(Items.SPIDER_EYE) && !this.isTame()) {
             if (this.level().isClientSide) {
                 return InteractionResult.CONSUME;
             } else {

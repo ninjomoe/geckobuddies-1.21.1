@@ -7,10 +7,16 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
@@ -56,9 +62,10 @@ public class GeckoBuddies {
             .sized(0.6f, 0.4f)
             .build("leopard_gecko"));
 
-    // Create Leopard Gecko Spawn Egg using DeferredSpawnEggItem
+    // Create Leopard Gecko Spawn Egg using DeferredSpawnEggItem. 
+    // Setting colors to 0xFFFFFF (white) ensures the custom texture is not tinted.
     public static final DeferredItem<Item> LEOPARD_GECKO_SPAWN_EGG = ITEMS.register("leopard_gecko_spawn_egg", 
-            () -> new DeferredSpawnEggItem(LEOPARD_GECKO, 0x000000, 0xFFFFFF, new Item.Properties()));
+            () -> new DeferredSpawnEggItem(LEOPARD_GECKO, 0xFFFFFF, 0xFFFFFF, new Item.Properties()));
 
     // Creates a creative tab with the id "geckobuddies:gecko_tab" for the gecko spawn egg
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> GECKO_TAB = CREATIVE_MODE_TABS.register("gecko_tab", () -> CreativeModeTab.builder()
