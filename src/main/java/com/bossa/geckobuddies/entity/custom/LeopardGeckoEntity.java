@@ -1,6 +1,8 @@
 package com.bossa.geckobuddies.entity.custom;
 
 import com.bossa.geckobuddies.GeckoBuddies;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -34,6 +36,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     private static final EntityDataAccessor<Boolean> PREVIOUSLY_SLEEPING = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BYTE);
+    private static final EntityDataAccessor<Integer> CLIMBING_WALL_DIRECTION = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.INT);
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -44,12 +47,13 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         super.defineSynchedData(builder);
         builder.define(PREVIOUSLY_SLEEPING, false);
         builder.define(DATA_FLAGS_ID, (byte)0);
+        builder.define(CLIMBING_WALL_DIRECTION, -1);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Animal.createLivingAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.1D)
+                .add(Attributes.MOVEMENT_SPEED, 0.15D)
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
@@ -97,6 +101,19 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         
         if (!this.level().isClientSide) {
             this.setClimbing(this.horizontalCollision);
+
+            if (this.horizontalCollision) {
+                Direction wallDirection = null;
+                BlockPos pos = this.blockPosition();
+                if (this.level().getBlockState(pos.west()).isSolid()) wallDirection = Direction.WEST;
+                else if (this.level().getBlockState(pos.east()).isSolid()) wallDirection = Direction.EAST;
+                else if (this.level().getBlockState(pos.north()).isSolid()) wallDirection = Direction.NORTH;
+                else if (this.level().getBlockState(pos.south()).isSolid()) wallDirection = Direction.SOUTH;
+
+                this.entityData.set(CLIMBING_WALL_DIRECTION, wallDirection != null ? wallDirection.get3DDataValue() : -1);
+            } else {
+                this.entityData.set(CLIMBING_WALL_DIRECTION, -1);
+            }
             
             boolean currentSleeping = isSleepingTime();
             if (currentSleeping != this.entityData.get(PREVIOUSLY_SLEEPING)) {
@@ -129,6 +146,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             b0 = (byte)(b0 & -2);
         }
         this.entityData.set(DATA_FLAGS_ID, b0);
+    }
+
+    public Direction getClimbingWallDirection() {
+        int value = this.entityData.get(CLIMBING_WALL_DIRECTION);
+        return value == -1 ? null : Direction.from3DDataValue(value);
     }
 
     @Override
@@ -204,7 +226,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sit", Animation.LoopType.LOOP));
         }
 
-        if (animationState.getLimbSwingAmount() > 0.01F || animationState.getLimbSwingAmount() < -0.01F) {
+        if (animationState.getLimbSwingAmount() > 0.01F || animationState.getLimbSwingAmount() < -0.01F || (this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01)) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.walk", Animation.LoopType.LOOP));
         }
 
