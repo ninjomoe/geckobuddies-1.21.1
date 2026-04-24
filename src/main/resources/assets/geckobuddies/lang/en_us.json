@@ -1,0 +1,13 @@
+{
+  "itemGroup.gecko_tab": "Gecko Buddies",
+  "item.geckobuddies.leopard_gecko_spawn_egg": "Leopard Gecko Spawn Egg",
+  "entity.geckobuddies.leopard_gecko": "Leopard Gecko",
+
+  "geckobuddies.configuration.title": "Gecko Buddies Configs",
+  "geckobuddies.configuration.section.geckobuddies.common.toml": "Gecko Buddies Configs",
+  "geckobuddies.configuration.section.geckobuddies.common.toml.title": "Gecko Buddies Configs",
+  "geckobuddies.configuration.items": "Item List",
+  "geckobuddies.configuration.logDirtBlock": "Log Dirt Block",
+  "geckobuddies.configuration.magicNumberIntroduction": "Magic Number Text",
+  "geckobuddies.configuration.magicNumber": "Magic Number"
+}
