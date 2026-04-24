@@ -36,33 +36,33 @@ public class LeopardGeckoModel extends GeoModel<LeopardGeckoEntity> {
         if (root != null) {
             float targetRotX = 0;
             float targetRotY = 0;
+            float targetPosY_local = 0; // Reverted to 0
+            float targetPosZ_local = 0; // Reverted to 0
 
             if (animatable.isClimbing()) {
                 Direction dir = animatable.getClimbingWallDirection();
                 if (dir != null) {
-                    targetRotX = 90; // Rotate 90 degrees on X-axis to make it vertical
+                    targetRotX = 90; // Face up the wall
 
-                    // Determine target Y rotation based on the wall's direction
-                    // Assuming the model's default "forward" is South (0 degrees yaw)
+                    float desiredYaw;
                     switch (dir) {
-                        case NORTH: targetRotY = 180; break; // Wall is North, gecko should face North
-                        case SOUTH: targetRotY = 0; break;    // Wall is South, gecko should face South
-                        case WEST:  targetRotY = 90; break;   // Wall is West, gecko should face West
-                        case EAST:  targetRotY = 270; break;  // Wall is East, gecko should face East
+                        case NORTH: desiredYaw = 180; break;
+                        case SOUTH: desiredYaw = 0; break;
+                        case WEST:  desiredYaw = 90; break;
+                        case EAST:  desiredYaw = 270; break;
+                        default: desiredYaw = animatable.getYRot();
                     }
 
-                    // Adjust targetRotY relative to the entity's current yaw
-                    // This ensures the model's "forward" aligns with the wall's normal
-                    targetRotY = (targetRotY - animatable.getYRot());
+                    targetRotY = Mth.wrapDegrees(desiredYaw - animatable.getYRot());
                 }
             }
 
-            // Smoothly interpolate rotations
+            // Smoothly interpolate rotations and positions
             root.setRotX(Mth.lerp(0.15f, root.getRotX(), targetRotX * Mth.DEG_TO_RAD));
-            root.setRotY(Mth.lerp(0.15f, root.getRotY(), targetRotY * Mth.DEG_TO_RAD));
-            // Reset local position if not climbing, or keep it at 0 for now
-            root.setPosY(Mth.lerp(0.15f, root.getPosY(), 0));
-            root.setPosZ(Mth.lerp(0.15f, root.getPosZ(), 0));
+            root.setRotY(Mth.lerp(0.02f, root.getRotY(), targetRotY * Mth.DEG_TO_RAD));
+            
+            root.setPosY(Mth.lerp(0.15f, root.getPosY(), targetPosY_local));
+            root.setPosZ(Mth.lerp(0.15f, root.getPosZ(), targetPosZ_local));
         }
     }
 }

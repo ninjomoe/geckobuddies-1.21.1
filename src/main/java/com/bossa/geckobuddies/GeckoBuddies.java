@@ -59,7 +59,7 @@ public class GeckoBuddies {
 
     // Register the Leopard Gecko entity first so we can use it in the spawn egg
     public static final DeferredHolder<EntityType<?>, EntityType<LeopardGeckoEntity>> LEOPARD_GECKO = ENTITY_TYPES.register("leopard_gecko", () -> EntityType.Builder.of(LeopardGeckoEntity::new, MobCategory.CREATURE)
-            .sized(0.6f, 0.4f)
+            .sized(0.3f, 0.2f) // Hitbox reduced from 0.6x0.4 to 0.3x0.2
             .build("leopard_gecko"));
 
     // Create Leopard Gecko Spawn Egg using DeferredSpawnEggItem. 

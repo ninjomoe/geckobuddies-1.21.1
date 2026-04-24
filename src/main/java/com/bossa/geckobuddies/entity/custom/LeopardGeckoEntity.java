@@ -9,6 +9,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.TamableAnimal;
@@ -55,6 +56,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.MAX_HEALTH, 20.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.15D)
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
+    }
+
+    @Override
+    public float getScale() {
+        return this.isBaby() ? 0.5F : 1.0F;
     }
 
     @Override
@@ -127,6 +133,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             }
             this.setDeltaMovement(this.getDeltaMovement().multiply(0, 1, 0)); // Stop horizontal movement
         }
+    }
+
+    @Override
+    public boolean causeFallDamage(float fallDistance, float multiplier, DamageSource source) {
+        return false;
     }
 
     @Override
@@ -226,7 +237,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sit", Animation.LoopType.LOOP));
         }
 
-        if (animationState.getLimbSwingAmount() > 0.01F || animationState.getLimbSwingAmount() < -0.01F || (this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01)) {
+        // Use more robust movement detection for ground and climbing
+        boolean isMovingOnGround = this.getDeltaMovement().horizontalDistanceSqr() > 0.0001D; // Lower threshold for slow movement
+        boolean isClimbingAndMoving = this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01;
+
+        if (isMovingOnGround || isClimbingAndMoving) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.walk", Animation.LoopType.LOOP));
         }
 
