@@ -7,6 +7,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -24,12 +25,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animation.*;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
+import java.util.EnumSet;
 
 public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
@@ -38,6 +41,12 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     private static final EntityDataAccessor<Boolean> PREVIOUSLY_SLEEPING = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Integer> CLIMBING_WALL_DIRECTION = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.INT);
+
+    // Client-side visual rotation tracking
+    public float visualClimbRotX = 0;
+    public float visualClimbRotY = 0;
+
+    private int chillTicks = 0;
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -92,8 +101,9 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         this.goalSelector.addGoal(3, new SitWhenOrderedToGoal(this));
         this.goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.0D, 10.0F, 2.0F));
         this.goalSelector.addGoal(5, new TemptGoal(this, 1.2D, Ingredient.of(Items.SPIDER_EYE), false));
-        this.goalSelector.addGoal(6, new RandomStrollGoal(this, 1.0D));
-        this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
+        this.goalSelector.addGoal(6, new GeckoClimbGoal(this));
+        this.goalSelector.addGoal(7, new RandomStrollGoal(this, 1.0D));
+        this.goalSelector.addGoal(8, new RandomLookAroundGoal(this));
     }
 
     public boolean isSleepingTime() {
@@ -105,22 +115,14 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     public void tick() {
         super.tick();
         
-        if (!this.level().isClientSide) {
-            this.setClimbing(this.horizontalCollision);
+        if (this.level().isClientSide) {
+            updateVisualRotation();
+        } else {
+            boolean sleeping = isSleepingTime();
+            Direction wallDir = sleeping ? null : getAdjacentWall();
+            this.setClimbing(wallDir != null);
+            this.entityData.set(CLIMBING_WALL_DIRECTION, wallDir != null ? wallDir.get3DDataValue() : -1);
 
-            if (this.horizontalCollision) {
-                Direction wallDirection = null;
-                BlockPos pos = this.blockPosition();
-                if (this.level().getBlockState(pos.west()).isSolid()) wallDirection = Direction.WEST;
-                else if (this.level().getBlockState(pos.east()).isSolid()) wallDirection = Direction.EAST;
-                else if (this.level().getBlockState(pos.north()).isSolid()) wallDirection = Direction.NORTH;
-                else if (this.level().getBlockState(pos.south()).isSolid()) wallDirection = Direction.SOUTH;
-
-                this.entityData.set(CLIMBING_WALL_DIRECTION, wallDirection != null ? wallDirection.get3DDataValue() : -1);
-            } else {
-                this.entityData.set(CLIMBING_WALL_DIRECTION, -1);
-            }
-            
             boolean currentSleeping = isSleepingTime();
             if (currentSleeping != this.entityData.get(PREVIOUSLY_SLEEPING)) {
                 this.entityData.set(PREVIOUSLY_SLEEPING, currentSleeping);
@@ -128,16 +130,51 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         }
 
         if (isSleepingTime()) {
-            if (this.getNavigation().getPath() != null) {
-                this.getNavigation().stop();
-            }
-            this.setDeltaMovement(this.getDeltaMovement().multiply(0, 1, 0)); // Stop horizontal movement
+            if (this.getNavigation().getPath() != null) this.getNavigation().stop();
+            this.setDeltaMovement(this.getDeltaMovement().multiply(0, 1, 0));
         }
+    }
+
+    private void updateVisualRotation() {
+        float targetX = 0;
+        float targetY = 0;
+
+        // Only rotate up if next to a wall AND not on the ground
+        boolean shouldRotateUp = this.isClimbing() && !this.onGround();
+
+        if (shouldRotateUp) {
+            Direction dir = getClimbingWallDirection();
+            if (dir != null) {
+                targetX = 90f;
+                float desiredYaw;
+                switch (dir) {
+                    case NORTH: desiredYaw = 180f; break;
+                    case SOUTH: desiredYaw = 0f; break;
+                    case WEST:  desiredYaw = 90f; break;
+                    case EAST:  desiredYaw = 270f; break;
+                    default: desiredYaw = this.getYRot();
+                }
+                targetY = Mth.wrapDegrees(desiredYaw - this.getYRot());
+            }
+        }
+
+        this.visualClimbRotX = Mth.lerp(0.15f, this.visualClimbRotX, targetX);
+        this.visualClimbRotY = Mth.lerp(0.05f, this.visualClimbRotY, targetY);
     }
 
     @Override
     public boolean causeFallDamage(float fallDistance, float multiplier, DamageSource source) {
         return false;
+    }
+
+    private Direction getAdjacentWall() {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos blockpos = this.blockPosition().relative(direction);
+            if (this.level().getBlockState(blockpos).isSolid()) {
+                return direction;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -151,11 +188,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     public void setClimbing(boolean climbing) {
         byte b0 = this.entityData.get(DATA_FLAGS_ID);
-        if (climbing) {
-            b0 = (byte)(b0 | 1);
-        } else {
-            b0 = (byte)(b0 & -2);
-        }
+        if (climbing) b0 = (byte)(b0 | 1);
+        else b0 = (byte)(b0 & -2);
         this.entityData.set(DATA_FLAGS_ID, b0);
     }
 
@@ -171,10 +205,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (isSleepingTime()) {
-            return InteractionResult.PASS;
-        }
-
+        if (isSleepingTime()) return InteractionResult.PASS;
         ItemStack itemstack = player.getItemInHand(hand);
 
         if (this.isFood(itemstack) && this.getAge() == 0 && !this.isInLove() && this.isTame()) {
@@ -184,25 +215,18 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         }
 
         if (itemstack.is(Items.SPIDER_EYE) && !this.isTame()) {
-            if (this.level().isClientSide) {
-                return InteractionResult.CONSUME;
+            if (this.level().isClientSide) return InteractionResult.CONSUME;
+            if (!player.getAbilities().instabuild) itemstack.shrink(1);
+            if (this.random.nextInt(3) == 0) {
+                this.tame(player);
+                this.navigation.stop();
+                this.setTarget(null);
+                this.setOrderedToSit(true);
+                this.level().broadcastEntityEvent(this, (byte)7);
             } else {
-                if (!player.getAbilities().instabuild) {
-                    itemstack.shrink(1);
-                }
-
-                if (this.random.nextInt(3) == 0) { // 1 in 3 chance to tame
-                    this.tame(player);
-                    this.navigation.stop();
-                    this.setTarget(null);
-                    this.setOrderedToSit(true);
-                    this.level().broadcastEntityEvent(this, (byte)7); // Hearts
-                } else {
-                    this.level().broadcastEntityEvent(this, (byte)6); // Smoke
-                }
-
-                return InteractionResult.SUCCESS;
+                this.level().broadcastEntityEvent(this, (byte)6);
             }
+            return InteractionResult.SUCCESS;
         }
 
         if (this.isTame() && this.isOwnedBy(player)) {
@@ -223,13 +247,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     private PlayState predicate(AnimationState<LeopardGeckoEntity> animationState) {
-        boolean isSleeping = isSleepingTime();
-        
-        if (isSleeping) {
+        if (isSleepingTime()) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sleep", Animation.LoopType.HOLD_ON_LAST_FRAME));
         }
 
-        if (this.entityData.get(PREVIOUSLY_SLEEPING) && !isSleeping) {
+        if (this.entityData.get(PREVIOUSLY_SLEEPING) && !isSleepingTime()) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.wake", Animation.LoopType.PLAY_ONCE));
         }
 
@@ -237,8 +259,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sit", Animation.LoopType.LOOP));
         }
 
-        // Use more robust movement detection for ground and climbing
-        boolean isMovingOnGround = this.getDeltaMovement().horizontalDistanceSqr() > 0.0001D; // Lower threshold for slow movement
+        boolean isMovingOnGround = this.getDeltaMovement().horizontalDistanceSqr() > 0.0001D;
         boolean isClimbingAndMoving = this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01;
 
         if (isMovingOnGround || isClimbingAndMoving) {
@@ -251,5 +272,66 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     @Override
     public AnimatableInstanceCache getAnimatableInstanceCache() {
         return cache;
+    }
+
+    static class GeckoClimbGoal extends Goal {
+        private final LeopardGeckoEntity gecko;
+        private BlockPos targetPos;
+
+        public GeckoClimbGoal(LeopardGeckoEntity gecko) {
+            this.gecko = gecko;
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(100) != 0) {
+                return false;
+            }
+            targetPos = findWallPos();
+            return targetPos != null;
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return targetPos != null && !gecko.getNavigation().isDone() && !gecko.isSleepingTime() && !gecko.isOrderedToSit();
+        }
+
+        @Override
+        public void start() {
+            gecko.getNavigation().moveTo(targetPos.getX(), targetPos.getY(), targetPos.getZ(), 1.0D);
+        }
+
+        @Override
+        public void tick() {
+            if (gecko.isClimbing() && gecko.getRandom().nextInt(40) == 0 && gecko.chillTicks <= 0) {
+                gecko.chillTicks = 100 + gecko.getRandom().nextInt(200);
+            }
+
+            if (gecko.chillTicks > 0) {
+                gecko.chillTicks--;
+                gecko.getNavigation().stop();
+                gecko.setDeltaMovement(Vec3.ZERO);
+            } else if (gecko.getNavigation().isDone() && targetPos != null) {
+                 if (!gecko.isClimbing()) {
+                     targetPos = targetPos.above(2);
+                     gecko.getNavigation().moveTo(targetPos.getX(), targetPos.getY(), targetPos.getZ(), 1.0D);
+                 }
+            }
+        }
+
+        @Nullable
+        private BlockPos findWallPos() {
+            BlockPos pos = gecko.blockPosition();
+            for (int i = 0; i < 10; i++) {
+                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(10) - 5, gecko.getRandom().nextInt(4) - 2, gecko.getRandom().nextInt(10) - 5);
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    if (gecko.level().getBlockState(randomPos.relative(dir)).isSolid()) {
+                        return randomPos;
+                    }
+                }
+            }
+            return null;
+        }
     }
 }
