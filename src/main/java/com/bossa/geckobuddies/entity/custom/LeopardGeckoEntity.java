@@ -13,6 +13,8 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.*;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -31,6 +33,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
     private static final EntityDataAccessor<Boolean> PREVIOUSLY_SLEEPING = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BYTE);
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -40,13 +43,19 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(PREVIOUSLY_SLEEPING, false);
+        builder.define(DATA_FLAGS_ID, (byte)0);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Animal.createLivingAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.1D)
-                .add(Attributes.FOLLOW_RANGE, 32.0D); // Doubled from 16.0 to 32.0
+                .add(Attributes.FOLLOW_RANGE, 32.0D);
+    }
+
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new WallClimberNavigation(this, level);
     }
 
     @Override
@@ -86,19 +95,40 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     public void tick() {
         super.tick();
         
+        if (!this.level().isClientSide) {
+            this.setClimbing(this.horizontalCollision);
+            
+            boolean currentSleeping = isSleepingTime();
+            if (currentSleeping != this.entityData.get(PREVIOUSLY_SLEEPING)) {
+                this.entityData.set(PREVIOUSLY_SLEEPING, currentSleeping);
+            }
+        }
+
         if (isSleepingTime()) {
             if (this.getNavigation().getPath() != null) {
                 this.getNavigation().stop();
             }
             this.setDeltaMovement(this.getDeltaMovement().multiply(0, 1, 0)); // Stop horizontal movement
         }
-        
-        if (!this.level().isClientSide) {
-            boolean currentSleeping = isSleepingTime();
-            if (currentSleeping != this.entityData.get(PREVIOUSLY_SLEEPING)) {
-                this.entityData.set(PREVIOUSLY_SLEEPING, currentSleeping);
-            }
+    }
+
+    @Override
+    public boolean onClimbable() {
+        return this.isClimbing();
+    }
+
+    public boolean isClimbing() {
+        return (this.entityData.get(DATA_FLAGS_ID) & 1) != 0;
+    }
+
+    public void setClimbing(boolean climbing) {
+        byte b0 = this.entityData.get(DATA_FLAGS_ID);
+        if (climbing) {
+            b0 = (byte)(b0 | 1);
+        } else {
+            b0 = (byte)(b0 & -2);
         }
+        this.entityData.set(DATA_FLAGS_ID, b0);
     }
 
     @Override
