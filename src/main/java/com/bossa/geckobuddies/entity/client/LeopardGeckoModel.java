@@ -13,6 +13,9 @@ public class LeopardGeckoModel extends GeoModel<LeopardGeckoEntity> {
 
     @Override
     public ResourceLocation getTextureResource(LeopardGeckoEntity animatable) {
+        if (animatable.isSleepingTime()) {
+            return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko_sleeping.png");
+        }
         return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
     }
 

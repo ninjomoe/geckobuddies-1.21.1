@@ -1,6 +1,9 @@
 package com.bossa.geckobuddies.entity.custom;
 
 import com.bossa.geckobuddies.GeckoBuddies;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -27,15 +30,23 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
 
+    private static final EntityDataAccessor<Boolean> PREVIOUSLY_SLEEPING = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BOOLEAN);
+
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(PREVIOUSLY_SLEEPING, false);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Animal.createLivingAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.15D)
-                .add(Attributes.FOLLOW_RANGE, 16.0D);
+                .add(Attributes.MOVEMENT_SPEED, 0.1D)
+                .add(Attributes.FOLLOW_RANGE, 32.0D); // Doubled from 16.0 to 32.0
     }
 
     @Override
@@ -66,8 +77,41 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
 
+    public boolean isSleepingTime() {
+        long time = this.level().getDayTime() % 24000;
+        return time >= 13000 && time <= 23000;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        
+        if (isSleepingTime()) {
+            if (this.getNavigation().getPath() != null) {
+                this.getNavigation().stop();
+            }
+            this.setDeltaMovement(this.getDeltaMovement().multiply(0, 1, 0)); // Stop horizontal movement
+        }
+        
+        if (!this.level().isClientSide) {
+            boolean currentSleeping = isSleepingTime();
+            if (currentSleeping != this.entityData.get(PREVIOUSLY_SLEEPING)) {
+                this.entityData.set(PREVIOUSLY_SLEEPING, currentSleeping);
+            }
+        }
+    }
+
+    @Override
+    public boolean isImmobile() {
+        return super.isImmobile() || isSleepingTime();
+    }
+
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
+        if (isSleepingTime()) {
+            return InteractionResult.PASS;
+        }
+
         ItemStack itemstack = player.getItemInHand(hand);
 
         if (this.isFood(itemstack) && this.getAge() == 0 && !this.isInLove() && this.isTame()) {
@@ -116,11 +160,20 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     private PlayState predicate(AnimationState<LeopardGeckoEntity> animationState) {
+        boolean isSleeping = isSleepingTime();
+        
+        if (isSleeping) {
+            return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sleep", Animation.LoopType.HOLD_ON_LAST_FRAME));
+        }
+
+        if (this.entityData.get(PREVIOUSLY_SLEEPING) && !isSleeping) {
+            return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.wake", Animation.LoopType.PLAY_ONCE));
+        }
+
         if (this.isInSittingPose()) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sit", Animation.LoopType.LOOP));
         }
 
-        // Use a more sensitive movement check since the walk speed is very low
         if (animationState.getLimbSwingAmount() > 0.01F || animationState.getLimbSwingAmount() < -0.01F) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.walk", Animation.LoopType.LOOP));
         }
