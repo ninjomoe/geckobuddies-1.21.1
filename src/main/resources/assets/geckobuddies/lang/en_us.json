@@ -1,7 +1,14 @@
 {
   "itemGroup.gecko_tab": "Gecko Buddies",
   "item.geckobuddies.leopard_gecko_spawn_egg": "Leopard Gecko Spawn Egg",
+  "item.geckobuddies.bearded_dragon_spawn_egg": "Bearded Dragon Spawn Egg",
+  "item.geckobuddies.colored_gecko_spawn_egg": "Colored Gecko Spawn Egg",
+  "item.geckobuddies.tokay_gecko_spawn_egg": "Tokay Gecko Spawn Egg",
   "entity.geckobuddies.leopard_gecko": "Leopard Gecko",
+  "entity.geckobuddies.bearded_dragon": "Bearded Dragon",
+  "entity.geckobuddies.colored_gecko": "Colored Gecko",
+  "entity.geckobuddies.tokay_gecko": "Tokay Gecko",
+  "subtitles.entity.tokay_gecko.idle": "Tokay Gecko chirps",
 
   "geckobuddies.configuration.title": "Gecko Buddies Configs",
   "geckobuddies.configuration.section.geckobuddies.common.toml": "Gecko Buddies Configs",

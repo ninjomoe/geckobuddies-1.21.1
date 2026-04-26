@@ -17,9 +17,9 @@ public class LeopardGeckoModel extends GeoModel<LeopardGeckoEntity> {
     @Override
     public ResourceLocation getTextureResource(LeopardGeckoEntity animatable) {
         if (animatable.isSleepingTime()) {
-            return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko_sleeping.png");
+            return animatable.getSleepingTexturePath();
         }
-        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
+        return animatable.getNormalTexturePath();
     }
 
     @Override
@@ -33,11 +33,10 @@ public class LeopardGeckoModel extends GeoModel<LeopardGeckoEntity> {
         GeoBone root = getAnimationProcessor().getBone("root");
 
         if (root != null) {
-            // Apply the individual entity's smoothed rotation values
+            // Apply the individual entity's smoothed rotation values calculated in LeopardGeckoEntity.tick()
             root.setRotX(animatable.visualClimbRotX * Mth.DEG_TO_RAD);
             root.setRotY(animatable.visualClimbRotY * Mth.DEG_TO_RAD);
             
-            // Ensure local position is reset to 0
             root.setPosY(0);
             root.setPosZ(0);
         }

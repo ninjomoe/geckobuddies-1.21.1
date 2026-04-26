@@ -6,7 +6,10 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -45,6 +48,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     // Client-side visual rotation tracking
     public float visualClimbRotX = 0;
     public float visualClimbRotY = 0;
+    private boolean isFacingDown = false;
 
     private int chillTicks = 0;
 
@@ -139,13 +143,20 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         float targetX = 0;
         float targetY = 0;
 
-        // Only rotate up if next to a wall AND not on the ground
         boolean shouldRotateUp = this.isClimbing() && !this.onGround();
 
         if (shouldRotateUp) {
             Direction dir = getClimbingWallDirection();
             if (dir != null) {
-                targetX = 90f;
+                // Determine if we should face down or up based on Y velocity
+                if (this.getDeltaMovement().y < -0.02) {
+                    isFacingDown = true;
+                } else if (this.getDeltaMovement().y > 0.02) {
+                    isFacingDown = false;
+                }
+
+                targetX = isFacingDown ? -90f : 90f;
+
                 float desiredYaw;
                 switch (dir) {
                     case NORTH: desiredYaw = 180f; break;
@@ -156,6 +167,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 }
                 targetY = Mth.wrapDegrees(desiredYaw - this.getYRot());
             }
+        } else {
+            isFacingDown = false;
         }
 
         this.visualClimbRotX = Mth.lerp(0.15f, this.visualClimbRotX, targetX);
@@ -203,6 +216,22 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         return super.isImmobile() || isSleepingTime();
     }
 
+    @Nullable
+    @Override
+    protected SoundEvent getAmbientSound() {
+        return null; // Silent when idle
+    }
+
+    @Override
+    protected SoundEvent getHurtSound(DamageSource damageSource) {
+        return SoundEvents.BAT_HURT;
+    }
+
+    @Override
+    protected SoundEvent getDeathSound() {
+        return SoundEvents.BAT_DEATH;
+    }
+
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (isSleepingTime()) return InteractionResult.PASS;
@@ -243,7 +272,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "controller", 5, this::predicate));
+        controllers.add(new AnimationController<>(this, "controller", 5, this::predicate)
+                .setSoundKeyframeHandler(event -> {}));
     }
 
     private PlayState predicate(AnimationState<LeopardGeckoEntity> animationState) {
@@ -260,9 +290,9 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         }
 
         boolean isMovingOnGround = this.getDeltaMovement().horizontalDistanceSqr() > 0.0001D;
-        boolean isClimbingAndMoving = this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01;
+        boolean isMovingOnWall = this.isClimbing() && Math.abs(this.getDeltaMovement().y) > 0.01;
 
-        if (isMovingOnGround || isClimbingAndMoving) {
+        if (isMovingOnGround || isMovingOnWall) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.walk", Animation.LoopType.LOOP));
         }
 
@@ -272,6 +302,15 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     @Override
     public AnimatableInstanceCache getAnimatableInstanceCache() {
         return cache;
+    }
+
+    // --- Texture Path Methods ---
+    public ResourceLocation getNormalTexturePath() {
+        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
+    }
+
+    public ResourceLocation getSleepingTexturePath() {
+        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko_sleeping.png");
     }
 
     static class GeckoClimbGoal extends Goal {
@@ -285,7 +324,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public boolean canUse() {
-            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(100) != 0) {
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(500) != 0) {
                 return false;
             }
             targetPos = findWallPos();

@@ -1,0 +1,11 @@
+{
+  "mob.tokay_gecko.idle": {
+    "sounds": [
+      "geckobuddies:mob/tokay_gecko/tokay_gecko_idle1",
+      "geckobuddies:mob/tokay_gecko/tokay_gecko_idle2",
+      "geckobuddies:mob/tokay_gecko/tokay_gecko_idle3",
+      "geckobuddies:mob/tokay_gecko/tokay_gecko_idle4"
+    ],
+    "subtitle": "subtitles.entity.tokay_gecko.idle"
+  }
+}
