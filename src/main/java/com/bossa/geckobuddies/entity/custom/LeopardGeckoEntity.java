@@ -50,9 +50,10 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Integer> CLIMBING_WALL_DIRECTION = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.INT);
 
+    // Client-side visual rotation tracking
     public float visualClimbRotX = 0;
     public float visualClimbRotY = 0;
-    private boolean isFacingDown = false;
+    public float visualClimbRotZ = 0;
     public boolean forceClimb = false;
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
@@ -74,7 +75,6 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
-    // Simplified spawn rule: needs light and a solid block below.
     public static boolean canSpawn(EntityType<? extends Animal> entityType, LevelAccessor level, MobSpawnType spawnType, BlockPos pos, RandomSource random) {
         return level.getRawBrightness(pos, 0) >= 8 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
@@ -177,12 +177,13 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         }
     }
 
+    // Returns the yaw angle for the ENTITY to face with its BELLY towards the given direction
     private float getYawForDirection(Direction dir) {
         return switch (dir) {
-            case NORTH -> 180f;
-            case SOUTH -> 0f;
-            case WEST -> 90f;
-            case EAST -> 270f;
+            case NORTH -> 180f; // Entity faces North (front to North wall)
+            case SOUTH -> 0f;   // Entity faces South (front to South wall)
+            case WEST -> 90f;   // Entity faces West (front to West wall)
+            case EAST -> 270f;  // Entity faces East (front to East wall)
             default -> 0f;
         };
     }
@@ -190,24 +191,36 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     private void updateVisualRotation() {
         float targetX = 0;
         float targetY = 0;
+        float targetZ = 0;
 
         boolean shouldRotateUp = this.isClimbing() && !this.onGround();
 
         if (shouldRotateUp) {
             Direction dir = getClimbingWallDirection();
             if (dir != null) {
-                if (this.getDeltaMovement().y < -0.01) isFacingDown = true;
-                else if (this.getDeltaMovement().y > 0.01) isFacingDown = false;
-
-                targetX = isFacingDown ? -90f : 90f;
-                targetY = 0;
+                if (this.getDeltaMovement().y < -0.05) { // Moving down
+                    targetX = -90f; // Head down
+                    targetY = 180f; // Flip Y by 180 to keep belly to wall when head is down
+                } else { // Moving up or stationary
+                    targetX = 90f; // Head up
+                    targetY = 0f;  // Normal orientation
+                }
+                
+                targetZ = 0f;
             }
         } else {
-            isFacingDown = false;
+            targetX = 0f;
+            targetY = 0f;
+            targetZ = 0f;
         }
 
         this.visualClimbRotX = Mth.lerp(0.3f, this.visualClimbRotX, targetX);
-        this.visualClimbRotY = Mth.lerp(0.3f, this.visualClimbRotY, targetY);
+        
+        float yDiff = Mth.wrapDegrees(targetY - this.visualClimbRotY);
+        this.visualClimbRotY += yDiff * 0.3f;
+        
+        float zDiff = Mth.wrapDegrees(targetZ - this.visualClimbRotZ);
+        this.visualClimbRotZ += zDiff * 0.3f;
     }
 
     @Override
@@ -223,6 +236,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             }
         }
         return walls;
+    }
+
+    private Direction getAdjacentWall() {
+        List<Direction> walls = getAdjacentWalls();
+        return walls.isEmpty() ? null : walls.get(0);
     }
 
     @Override
