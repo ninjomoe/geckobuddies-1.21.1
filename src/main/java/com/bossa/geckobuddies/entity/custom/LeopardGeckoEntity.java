@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
@@ -75,8 +76,14 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
+    // Comprehensive spawn rule for all arid/warm biomes (grass, sand, terracotta, stone)
     public static boolean canSpawn(EntityType<? extends Animal> entityType, LevelAccessor level, MobSpawnType spawnType, BlockPos pos, RandomSource random) {
-        return level.getRawBrightness(pos, 0) >= 8 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
+        return level.getRawBrightness(pos, 0) >= 8 && (
+                level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP) ||
+                level.getBlockState(pos.below()).is(BlockTags.ANIMALS_SPAWNABLE_ON) ||
+                level.getBlockState(pos.below()).is(BlockTags.SAND) ||
+                level.getBlockState(pos.below()).is(BlockTags.TERRACOTTA)
+        );
     }
 
     @Override
@@ -130,6 +137,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         if (this.level().isClientSide) {
             updateVisualRotation();
         } else {
+            // Anti-clumping push away
             List<LeopardGeckoEntity> others = this.level().getEntitiesOfClass(LeopardGeckoEntity.class, this.getBoundingBox().inflate(0.05D));
             for (LeopardGeckoEntity other : others) {
                 if (other != this) {
@@ -198,8 +206,9 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         if (shouldRotateUp) {
             Direction dir = getClimbingWallDirection();
             if (dir != null) {
+                targetX = 90f; // Tilt forward (belly to wall)
+                
                 if (this.getDeltaMovement().y < -0.05) { // Moving down
-                    targetX = -90f; // Head down
                     targetY = 180f; // Flip Y by 180 to keep belly to wall when head is down
                 } else { // Moving up or stationary
                     targetX = 90f; // Head up

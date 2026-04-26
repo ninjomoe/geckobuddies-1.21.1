@@ -4,9 +4,9 @@
   "spawners": [
     {
       "type": "geckobuddies:bearded_dragon",
-      "weight": 100,
+      "weight": 10,
       "minCount": 2,
-      "maxCount": 5
+      "maxCount": 3
     }
   ]
 }
