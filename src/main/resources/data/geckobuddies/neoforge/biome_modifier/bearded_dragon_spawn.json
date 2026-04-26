@@ -1,0 +1,12 @@
+{
+  "type": "neoforge:add_spawns",
+  "biomes": "#c:is_desert",
+  "spawners": [
+    {
+      "type": "geckobuddies:bearded_dragon",
+      "weight": 100,
+      "minCount": 2,
+      "maxCount": 5
+    }
+  ]
+}

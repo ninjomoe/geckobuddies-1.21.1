@@ -37,7 +37,10 @@ import com.bossa.geckobuddies.entity.custom.*;
 import com.bossa.geckobuddies.sound.ModSounds;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
 
 @Mod(GeckoBuddies.MODID)
 public class GeckoBuddies {
@@ -48,7 +51,7 @@ public class GeckoBuddies {
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(Registries.ENTITY_TYPE, MODID);
 
-    // Entities - Hitbox adjusted: thinner (0.25f) and taller (0.6f)
+    // Entities
     public static final DeferredHolder<EntityType<?>, EntityType<LeopardGeckoEntity>> LEOPARD_GECKO = ENTITY_TYPES.register("leopard_gecko", 
             () -> EntityType.Builder.of(LeopardGeckoEntity::new, MobCategory.CREATURE)
             .sized(0.25f, 0.6f) 
@@ -66,7 +69,7 @@ public class GeckoBuddies {
 
     public static final DeferredHolder<EntityType<?>, EntityType<TokayGeckoEntity>> TOKAY_GECKO = ENTITY_TYPES.register("tokay_gecko", 
             () -> EntityType.Builder.of(TokayGeckoEntity::new, MobCategory.CREATURE)
-            .sized(0.25f, 0.6f)
+            .sized(0.25f, 0.6f) 
             .build("tokay_gecko"));
 
     // Spawn Eggs
@@ -106,6 +109,7 @@ public class GeckoBuddies {
 
         NeoForge.EVENT_BUS.register(this);
         modEventBus.addListener(this::registerAttributes);
+        modEventBus.addListener(this::registerSpawnPlacements);
         modEventBus.addListener(this::addCreative);
         modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
     }
@@ -122,5 +126,12 @@ public class GeckoBuddies {
         event.put(BEARDED_DRAGON.get(), BeardedDragonEntity.createAttributes().build());
         event.put(COLORED_GECKO.get(), ColoredGeckoEntity.createAttributes().build());
         event.put(TOKAY_GECKO.get(), TokayGeckoEntity.createAttributes().build());
+    }
+
+    private void registerSpawnPlacements(RegisterSpawnPlacementsEvent event) {
+        event.register(LEOPARD_GECKO.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, LeopardGeckoEntity::canSpawn, RegisterSpawnPlacementsEvent.Operation.OR);
+        event.register(BEARDED_DRAGON.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, LeopardGeckoEntity::canSpawn, RegisterSpawnPlacementsEvent.Operation.OR);
+        event.register(COLORED_GECKO.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, LeopardGeckoEntity::canSpawn, RegisterSpawnPlacementsEvent.Operation.OR);
+        event.register(TOKAY_GECKO.get(), SpawnPlacementTypes.ON_GROUND, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, LeopardGeckoEntity::canSpawn, RegisterSpawnPlacementsEvent.Operation.OR);
     }
 }

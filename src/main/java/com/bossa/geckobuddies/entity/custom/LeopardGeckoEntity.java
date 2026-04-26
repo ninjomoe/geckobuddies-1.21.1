@@ -11,11 +11,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -28,6 +30,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -50,8 +53,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     public float visualClimbRotX = 0;
     public float visualClimbRotY = 0;
     private boolean isFacingDown = false;
-    private int chillTicks = 0;
-    public boolean forceClimb = false; // Restored variable
+    public boolean forceClimb = false;
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -70,6 +72,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.MAX_HEALTH, 20.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.15D)
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
+    }
+
+    // Simplified spawn rule: needs light and a solid block below.
+    public static boolean canSpawn(EntityType<? extends Animal> entityType, LevelAccessor level, MobSpawnType spawnType, BlockPos pos, RandomSource random) {
+        return level.getRawBrightness(pos, 0) >= 8 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
 
     @Override
@@ -123,7 +130,6 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         if (this.level().isClientSide) {
             updateVisualRotation();
         } else {
-            // Anti-clumping: gentle push away
             List<LeopardGeckoEntity> others = this.level().getEntitiesOfClass(LeopardGeckoEntity.class, this.getBoundingBox().inflate(0.05D));
             for (LeopardGeckoEntity other : others) {
                 if (other != this) {
@@ -133,23 +139,27 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             }
 
             boolean sleeping = isSleepingTime();
-            this.setClimbing(!sleeping && this.horizontalCollision);
+            List<Direction> walls = getAdjacentWalls();
+            this.setClimbing(!sleeping && !walls.isEmpty());
             
-            if (this.isClimbing()) {
-                Direction wallDir = getAdjacentWall();
-                if (wallDir != null) {
-                    this.entityData.set(CLIMBING_WALL_DIRECTION, wallDir.get3DDataValue());
-                    
-                    if (this.onGround() && this.getDeltaMovement().horizontalDistanceSqr() > 1.0E-6D) {
-                        this.setDeltaMovement(this.getDeltaMovement().add(0, 0.2, 0));
+            if (!walls.isEmpty() && !sleeping) {
+                Direction bestWall = walls.get(0);
+                float bestDiff = Float.MAX_VALUE;
+                for (Direction wall : walls) {
+                    float diff = Math.abs(Mth.wrapDegrees(this.getYRot() - getYawForDirection(wall)));
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        bestWall = wall;
                     }
+                }
+                
+                this.entityData.set(CLIMBING_WALL_DIRECTION, bestWall.get3DDataValue());
 
-                    if (!this.onGround()) {
-                        float targetYaw = getYawForDirection(wallDir);
-                        this.setYRot(targetYaw);
-                        this.setYHeadRot(targetYaw);
-                        this.yBodyRot = targetYaw;
-                    }
+                if (!this.onGround()) {
+                    float targetYaw = getYawForDirection(bestWall);
+                    this.setYRot(targetYaw);
+                    this.setYHeadRot(targetYaw);
+                    this.yBodyRot = targetYaw;
                 }
             } else {
                 this.entityData.set(CLIMBING_WALL_DIRECTION, -1);
@@ -201,23 +211,23 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    public boolean causeFallDamage(float fallDistance, float multiplier, DamageSource source) {
+    public boolean causeFallDamage(float fallDistance, float multiplier, @Nullable DamageSource source) {
         return false;
     }
 
-    private Direction getAdjacentWall() {
+    private List<Direction> getAdjacentWalls() {
+        List<Direction> walls = new ArrayList<>();
         for (Direction direction : Direction.Plane.HORIZONTAL) {
-            if (this.level().getBlockState(this.blockPosition().relative(direction)).isSolid()) {
-                return direction;
+            if (this.level().getBlockState(this.blockPosition().relative(direction)).isCollisionShapeFullBlock(this.level(), this.blockPosition().relative(direction))) {
+                walls.add(direction);
             }
         }
-        return null;
+        return walls;
     }
 
     @Override
     public boolean onClimbable() {
-        // Only allow climbing if off-ground or explicitly forced by AI
-        return (this.isClimbing() && this.forceClimb) || (this.isClimbing() && !this.onGround());
+        return this.isClimbing();
     }
 
     public boolean isClimbing() {
@@ -248,10 +258,11 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    protected SoundEvent getHurtSound(DamageSource damageSource) {
+    protected SoundEvent getHurtSound(@Nullable DamageSource damageSource) {
         return SoundEvents.AXOLOTL_HURT;
     }
 
+    @Nullable
     @Override
     protected SoundEvent getDeathSound() {
         return SoundEvents.AXOLOTL_DEATH;
@@ -329,6 +340,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         return cache;
     }
 
+    // --- Texture Path Methods ---
     public ResourceLocation getNormalTexturePath() {
         return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
     }
@@ -350,7 +362,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public boolean canUse() {
-            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(500) != 0) {
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(1666) != 0) {
                 return false;
             }
 
@@ -419,7 +431,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             for (int i = 0; i < 20; i++) {
                 BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(10) - 5, gecko.getRandom().nextInt(4) - 2, gecko.getRandom().nextInt(10) - 5);
                 for (Direction dir : Direction.Plane.HORIZONTAL) {
-                    if (gecko.level().getBlockState(randomPos.relative(dir)).isSolid() && gecko.level().isEmptyBlock(randomPos.above(2))) {
+                    if (gecko.level().getBlockState(randomPos.relative(dir)).isCollisionShapeFullBlock(gecko.level(), randomPos.relative(dir)) && gecko.level().isEmptyBlock(randomPos.above(2))) {
                         return randomPos;
                     }
                 }
