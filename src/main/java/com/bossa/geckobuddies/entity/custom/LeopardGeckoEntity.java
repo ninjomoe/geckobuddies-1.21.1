@@ -51,6 +51,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     public float visualClimbRotY = 0;
     private boolean isFacingDown = false;
     private int chillTicks = 0;
+    public boolean forceClimb = false; // Restored variable
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -73,8 +74,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     public float getScale() {
-        // Adults and babies now share the normal hitbox size (0.6x0.4)
-        return 1.0F;
+        return this.isBaby() ? 0.5F : 1.0F;
     }
 
     @Override
@@ -140,12 +140,10 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 if (wallDir != null) {
                     this.entityData.set(CLIMBING_WALL_DIRECTION, wallDir.get3DDataValue());
                     
-                    // Force jump if luring to help it scale
                     if (this.onGround() && this.getDeltaMovement().horizontalDistanceSqr() > 1.0E-6D) {
                         this.setDeltaMovement(this.getDeltaMovement().add(0, 0.2, 0));
                     }
 
-                    // Lock rotation to wall when off-ground
                     if (!this.onGround()) {
                         float targetYaw = getYawForDirection(wallDir);
                         this.setYRot(targetYaw);
@@ -192,7 +190,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 else if (this.getDeltaMovement().y > 0.01) isFacingDown = false;
 
                 targetX = isFacingDown ? -90f : 90f;
-                targetY = 0; // Relative to the now-locked Entity YRot
+                targetY = 0;
             }
         } else {
             isFacingDown = false;
@@ -218,7 +216,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     public boolean onClimbable() {
-        return this.isClimbing();
+        // Only allow climbing if off-ground or explicitly forced by AI
+        return (this.isClimbing() && this.forceClimb) || (this.isClimbing() && !this.onGround());
     }
 
     public boolean isClimbing() {
@@ -250,12 +249,12 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Override
     protected SoundEvent getHurtSound(DamageSource damageSource) {
-        return SoundEvents.BAT_HURT;
+        return SoundEvents.AXOLOTL_HURT;
     }
 
     @Override
     protected SoundEvent getDeathSound() {
-        return SoundEvents.BAT_DEATH;
+        return SoundEvents.AXOLOTL_DEATH;
     }
 
     @Override
@@ -373,6 +372,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public void start() {
+            gecko.forceClimb = true;
             gecko.getNavigation().moveTo(targetPos.getX(), targetPos.getY(), targetPos.getZ(), 1.0D);
             chillDuration = 0;
             isAscending = false;
@@ -406,6 +406,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public void stop() {
+            gecko.forceClimb = false;
             gecko.getNavigation().stop();
             chillDuration = 0;
             isAscending = false;
