@@ -13,11 +13,14 @@ public class LeopardGeckoRenderer extends GeoEntityRenderer<LeopardGeckoEntity> 
 
     @Override
     public void render(LeopardGeckoEntity entity, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
-        if (entity.isBaby()) {
-            poseStack.scale(0.3f, 0.3f, 0.3f);
-        } else {
-            poseStack.scale(0.6f, 0.6f, 0.6f);
-        }
+        poseStack.pushPose();
+        
+        // Both adults and babies now appear at 0.5x scale
+        float scale = 0.5f;
+        
+        poseStack.scale(scale, scale, scale);
+        
         super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+        poseStack.popPose();
     }
 }

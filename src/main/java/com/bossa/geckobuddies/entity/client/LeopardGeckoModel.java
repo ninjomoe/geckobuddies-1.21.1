@@ -33,12 +33,24 @@ public class LeopardGeckoModel extends GeoModel<LeopardGeckoEntity> {
         GeoBone root = getAnimationProcessor().getBone("root");
 
         if (root != null) {
-            // Apply the individual entity's smoothed rotation values calculated in LeopardGeckoEntity.tick()
+            // Apply individual visual rotations
             root.setRotX(animatable.visualClimbRotX * Mth.DEG_TO_RAD);
             root.setRotY(animatable.visualClimbRotY * Mth.DEG_TO_RAD);
-            
-            root.setPosY(0);
-            root.setPosZ(0);
+
+            // Local position adjustments while climbing
+            float targetPosY = 0;
+            float targetPosZ = 0;
+
+            if (animatable.isClimbing() && !animatable.onGround()) {
+                // Tweak these values to make the belly touch the wall
+                // targetPosY: Moves it towards/away from wall
+                // targetPosZ: Lifts it higher/lower
+                targetPosY = 1.0f; 
+                targetPosZ = 1.5f;
+            }
+
+            root.setPosY(Mth.lerp(0.15f, root.getPosY(), targetPosY));
+            root.setPosZ(Mth.lerp(0.15f, root.getPosZ(), targetPosZ));
         }
     }
 }
