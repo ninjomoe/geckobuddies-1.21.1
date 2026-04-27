@@ -231,7 +231,9 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 targetX = 90f; // Tilt forward (belly to wall)
                 
                 if (this.getDeltaMovement().y < -0.05) { // Moving down
-                    targetY = 180f; // Flip Y by 180 to keep belly to wall when head is down
+                    targetX = -90f; // Flip Y by 180 to keep belly to wall when head is down
+                    targetY = 180f;
+                    targetZ = -90f;
                 } else { // Moving up or stationary
                     targetX = 90f; // Head up
                     targetY = 0f;  // Normal orientation
