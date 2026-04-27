@@ -23,11 +23,15 @@ public class ColoredGeckoEntity extends LeopardGeckoEntity {
 
     @Override
     public ResourceLocation getNormalTexturePath() {
-        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/colored_gecko.png");
+        return this.getVariant() == 1 ? 
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/yellow_colored_gecko.png") :
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/black_colored_gecko.png");
     }
 
     @Override
     public ResourceLocation getSleepingTexturePath() {
-        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/colored_gecko_sleeping.png");
+        return this.getVariant() == 1 ? 
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/yellow_colored_gecko_sleeping.png") :
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/black_colored_gecko_sleeping.png");
     }
 }

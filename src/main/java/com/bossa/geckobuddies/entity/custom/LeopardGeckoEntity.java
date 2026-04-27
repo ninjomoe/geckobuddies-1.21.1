@@ -3,6 +3,7 @@ package com.bossa.geckobuddies.entity.custom;
 import com.bossa.geckobuddies.GeckoBuddies;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -10,16 +11,13 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.AgeableMob;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobSpawnType;
-import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.*;
@@ -32,6 +30,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -50,6 +49,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     private static final EntityDataAccessor<Boolean> PREVIOUSLY_SLEEPING = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.BYTE);
     private static final EntityDataAccessor<Integer> CLIMBING_WALL_DIRECTION = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Integer> VARIANT = SynchedEntityData.defineId(LeopardGeckoEntity.class, EntityDataSerializers.INT);
 
     // Client-side visual rotation tracking
     public float visualClimbRotX = 0;
@@ -67,6 +67,34 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         builder.define(PREVIOUSLY_SLEEPING, false);
         builder.define(DATA_FLAGS_ID, (byte)0);
         builder.define(CLIMBING_WALL_DIRECTION, -1);
+        builder.define(VARIANT, 0);
+    }
+
+    @Override
+    public void addAdditionalSaveData(CompoundTag compound) {
+        super.addAdditionalSaveData(compound);
+        compound.putInt("Variant", this.getVariant());
+    }
+
+    @Override
+    public void readAdditionalSaveData(CompoundTag compound) {
+        super.readAdditionalSaveData(compound);
+        this.setVariant(compound.getInt("Variant"));
+    }
+
+    @Nullable
+    @Override
+    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType spawnType, @Nullable SpawnGroupData spawnGroupData) {
+        this.setVariant(this.random.nextInt(2));
+        return super.finalizeSpawn(level, difficulty, spawnType, spawnGroupData);
+    }
+
+    public int getVariant() {
+        return this.entityData.get(VARIANT);
+    }
+
+    public void setVariant(int variant) {
+        this.entityData.set(VARIANT, variant);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -76,14 +104,8 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
-    // Comprehensive spawn rule for all arid/warm biomes (grass, sand, terracotta, stone)
     public static boolean canSpawn(EntityType<? extends Animal> entityType, LevelAccessor level, MobSpawnType spawnType, BlockPos pos, RandomSource random) {
-        return level.getRawBrightness(pos, 0) >= 8 && (
-                level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP) ||
-                level.getBlockState(pos.below()).is(BlockTags.ANIMALS_SPAWNABLE_ON) ||
-                level.getBlockState(pos.below()).is(BlockTags.SAND) ||
-                level.getBlockState(pos.below()).is(BlockTags.TERRACOTTA)
-        );
+        return level.getRawBrightness(pos, 0) >= 8 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
 
     @Override
@@ -339,7 +361,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .setSoundKeyframeHandler(event -> {}));
     }
 
-    private PlayState predicate(AnimationState<LeopardGeckoEntity> animationState) {
+    private PlayState predicate(software.bernie.geckolib.animation.AnimationState<LeopardGeckoEntity> animationState) {
         if (isSleepingTime()) {
             return animationState.setAndContinue(RawAnimation.begin().then("animation.sf_nba.lizard.sleep", Animation.LoopType.HOLD_ON_LAST_FRAME));
         }
@@ -369,11 +391,15 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     // --- Texture Path Methods ---
     public ResourceLocation getNormalTexturePath() {
-        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
+        return this.getVariant() == 1 ? 
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/white_leopard_gecko.png") :
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko.png");
     }
 
     public ResourceLocation getSleepingTexturePath() {
-        return ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko_sleeping.png");
+        return this.getVariant() == 1 ? 
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/white_leopard_gecko_sleeping.png") :
+                ResourceLocation.fromNamespaceAndPath(GeckoBuddies.MODID, "textures/entity/leopard_gecko_sleeping.png");
     }
 
     static class GeckoClimbGoal extends Goal {
