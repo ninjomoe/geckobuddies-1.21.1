@@ -54,22 +54,22 @@ public class GeckoBuddies {
     // Entities
     public static final DeferredHolder<EntityType<?>, EntityType<LeopardGeckoEntity>> LEOPARD_GECKO = ENTITY_TYPES.register("leopard_gecko", 
             () -> EntityType.Builder.of(LeopardGeckoEntity::new, MobCategory.CREATURE)
-            .sized(0.25f, 0.6f) 
+            .sized(0.25f, 0.25f)
             .build("leopard_gecko"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<BeardedDragonEntity>> BEARDED_DRAGON = ENTITY_TYPES.register("bearded_dragon", 
             () -> EntityType.Builder.of(BeardedDragonEntity::new, MobCategory.CREATURE)
-            .sized(0.25f, 0.6f) 
+            .sized(0.25f, 0.25f)
             .build("bearded_dragon"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<ColoredGeckoEntity>> COLORED_GECKO = ENTITY_TYPES.register("colored_gecko", 
             () -> EntityType.Builder.of(ColoredGeckoEntity::new, MobCategory.CREATURE)
-            .sized(0.25f, 0.6f) 
+            .sized(0.25f, 0.25f)
             .build("colored_gecko"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<TokayGeckoEntity>> TOKAY_GECKO = ENTITY_TYPES.register("tokay_gecko", 
             () -> EntityType.Builder.of(TokayGeckoEntity::new, MobCategory.CREATURE)
-            .sized(0.25f, 0.6f) 
+            .sized(0.25f, 0.25f)
             .build("tokay_gecko"));
 
     // Spawn Eggs
