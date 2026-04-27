@@ -285,11 +285,23 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         return (this.entityData.get(DATA_FLAGS_ID) & 1) != 0;
     }
 
+    @Override
+    public EntityDimensions getDefaultDimensions(Pose pose) {
+        EntityDimensions baseDimensions = super.getDefaultDimensions(pose);
+        if (this.isClimbing()) {
+            // Return new dimensions with increased height when climbing
+            return EntityDimensions.scalable(baseDimensions.width(), baseDimensions.height() + 0.5F);
+        }
+        return baseDimensions;
+    }
+
     public void setClimbing(boolean climbing) {
         byte b0 = this.entityData.get(DATA_FLAGS_ID);
         if (climbing) b0 = (byte)(b0 | 1);
         else b0 = (byte)(b0 & -2);
         this.entityData.set(DATA_FLAGS_ID, b0);
+        // Refresh the entity's dimensions when the climbing state changes
+        this.refreshDimensions();
     }
 
     public Direction getClimbingWallDirection() {
