@@ -73,7 +73,7 @@ neoForge {
         }
 
         // This run config launches GameTestServer and runs all registered gametests, then exits.
-        // By default, the server will crash when no gametests are provided.
+        // By default, the server will crash when no gametests is provided.
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             type = "gameTestServer"
@@ -114,6 +114,11 @@ neoForge {
             sourceSet(sourceSets.main)
         }
     }
+}
+
+tasks.jar {
+    // Set the desired archive file name for your mod JAR
+    archiveFileName = "${mod_id}-neoforge-${project.minecraft_version}-${mod_version}.jar"
 }
 
 // Sets up a dependency configuration called 'localRuntime'.

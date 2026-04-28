@@ -38,6 +38,7 @@ import software.bernie.geckolib.animation.*;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
+import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -46,6 +47,7 @@ import java.util.List;
 import net.minecraft.world.level.pathfinder.PathType;
 
 
+@SuppressWarnings("resource")
 public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     private final AnimatableInstanceCache cache = GeckoLibUtil.createInstanceCache(this);
@@ -61,6 +63,9 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     public float visualClimbRotZ = 0;
     public boolean forceClimb = false;
 
+    private int climbCooldown; // New field for cooldown
+    private boolean wasActivelyClimbing; // New field to track active climbing state for hitbox refresh
+
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
         // Set pathfinding to consider water as traversable
@@ -68,7 +73,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+    protected void defineSynchedData(@Nonnull SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(PREVIOUSLY_SLEEPING, false);
         builder.define(DATA_FLAGS_ID, (byte)0);
@@ -77,20 +82,21 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag compound) {
+    public void addAdditionalSaveData(@Nonnull CompoundTag compound) {
         super.addAdditionalSaveData(compound);
         compound.putInt("Variant", this.getVariant());
+        compound.putInt("ClimbCooldown", this.climbCooldown); // Save cooldown
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag compound) {
+    public void readAdditionalSaveData(@Nonnull CompoundTag compound) {
         super.readAdditionalSaveData(compound);
         this.setVariant(compound.getInt("Variant"));
+        this.climbCooldown = compound.getInt("ClimbCooldown"); // Load cooldown
     }
 
-    @Nullable
     @Override
-    public SpawnGroupData finalizeSpawn(ServerLevelAccessor level, DifficultyInstance difficulty, MobSpawnType spawnType, @Nullable SpawnGroupData spawnGroupData) {
+    public @Nonnull SpawnGroupData finalizeSpawn(@Nonnull ServerLevelAccessor level, @Nonnull DifficultyInstance difficulty, @Nonnull MobSpawnType spawnType, @Nullable SpawnGroupData spawnGroupData) {
         this.setVariant(this.random.nextInt(2));
         return super.finalizeSpawn(level, difficulty, spawnType, spawnGroupData);
     }
@@ -111,6 +117,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
                 .add(Attributes.FOLLOW_RANGE, 32.0D);
     }
 
+    @SuppressWarnings("unused")
     public static boolean canSpawn(EntityType<? extends Animal> entityType, LevelAccessor level, MobSpawnType spawnType, BlockPos pos, RandomSource random) {
         return level.getRawBrightness(pos, 0) >= 8 && level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP);
     }
@@ -121,7 +128,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    protected PathNavigation createNavigation(Level level) {
+    protected @Nonnull PathNavigation createNavigation(@Nonnull Level level) {
         // Keep WallClimberNavigation for land and wall climbing
         return new WallClimberNavigation(this, level);
     }
@@ -133,7 +140,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     @Nullable
     @Override
-    public AgeableMob getBreedOffspring(ServerLevel level, AgeableMob otherParent) {
+    public AgeableMob getBreedOffspring(@Nonnull ServerLevel level, @Nonnull AgeableMob otherParent) {
         return GeckoBuddies.LEOPARD_GECKO.get().create(level);
     }
 
@@ -160,6 +167,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
 
+    @SuppressWarnings("resource")
     public boolean isSleepingTime() {
         long time = this.level().getDayTime() % 24000;
         return time >= 13000 && time <= 23000;
@@ -217,6 +225,15 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             if (this.isInWater()) {
                 this.setAirSupply(this.getMaxAirSupply());
             }
+
+            // Detect if the "actively climbing" state changed to update hitbox
+            boolean activelyClimbing = this.isClimbing() && !this.onGround();
+            if (activelyClimbing != this.wasActivelyClimbing) {
+                this.wasActivelyClimbing = activelyClimbing;
+                this.refreshDimensions();
+            }
+
+            if (this.climbCooldown > 0) this.climbCooldown--; // Decrement cooldown
         }
 
         if (isSleepingTime()) {
@@ -247,18 +264,15 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         if (shouldRotateUp) {
             Direction dir = getClimbingWallDirection();
             if (dir != null) {
-                targetX = 90f; // Tilt forward (belly to wall)
-
                 if (this.getDeltaMovement().y < -0.05) { // Moving down
                     targetX = -90f; // Flip Y by 180 to keep belly to wall when head is down
                     targetY = 180f;
-                    targetZ = -90f;
+                    targetZ = 0f;
                 } else { // Moving up or stationary
                     targetX = 90f; // Head up
                     targetY = 0f;  // Normal orientation
+                    targetZ = 0f;
                 }
-
-                targetZ = 0f;
             }
         } else {
             targetX = 0f;
@@ -291,12 +305,6 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
         return walls;
     }
 
-
-    private Direction getAdjacentWall() {
-        List<Direction> walls = getAdjacentWalls();
-        return walls.isEmpty() ? null : walls.get(0);
-    }
-
     @Override
     public boolean onClimbable() {
         return this.isClimbing();
@@ -307,10 +315,10 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    public EntityDimensions getDefaultDimensions(Pose pose) {
+    public @Nonnull EntityDimensions getDefaultDimensions(@Nonnull Pose pose) {
         EntityDimensions baseDimensions = super.getDefaultDimensions(pose);
-        if (this.isClimbing()) {
-            // Return new dimensions with increased height when climbing
+        // Only apply taller hitbox if actively climbing (on wall and not on ground)
+        if (this.isClimbing() && !this.onGround()) {
             return EntityDimensions.scalable(baseDimensions.width(), baseDimensions.height() + 0.5F);
         }
         return baseDimensions;
@@ -319,11 +327,14 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     public void setClimbing(boolean climbing) {
         byte b0 = this.entityData.get(DATA_FLAGS_ID);
-        if (climbing) b0 = (byte)(b0 | 1);
-        else b0 = (byte)(b0 & -2);
-        this.entityData.set(DATA_FLAGS_ID, b0);
-        // Refresh the entity's dimensions when the climbing state changes
-        this.refreshDimensions();
+        byte b1;
+        if (climbing) b1 = (byte)(b0 | 1);
+        else b1 = (byte)(b0 & -2);
+
+        if (b0 != b1) { // Only update if the state actually changes
+            this.entityData.set(DATA_FLAGS_ID, b1);
+            // refreshDimensions() is now handled in tick() based on wasActivelyClimbing
+        }
     }
 
 
@@ -357,7 +368,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     }
 
     @Override
-    public InteractionResult mobInteract(Player player, InteractionHand hand) {
+    public @Nonnull InteractionResult mobInteract(@Nonnull Player player, @Nonnull InteractionHand hand) {
         if (isSleepingTime()) return InteractionResult.PASS;
         ItemStack itemstack = player.getItemInHand(hand);
 
@@ -433,13 +444,14 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
     // --- Axolotl-like swimming logic ---
     // Removed @Override public boolean canBreatheUnderwater() { return true; }
 
+    @SuppressWarnings("deprecation")
     @Override
     public boolean isPushedByFluid() {
         return false; // Axolotls are not pushed by fluid
     }
 
     @Override
-    public void travel(Vec3 pTravelVector) {
+    public void travel(@Nonnull Vec3 pTravelVector) {
         if (this.isEffectiveAi() && this.isInWater()) {
             // Apply buoyancy
             this.setDeltaMovement(this.getDeltaMovement().add(0.0D, 0.03D, 0.0D)); // Axolotl-like buoyancy
@@ -495,16 +507,26 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public boolean canUse() {
-            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.getRandom().nextInt(1666) != 0) {
+            // Existing checks for sleeping, sitting, cooldown, and random chance
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.climbCooldown > 0 || gecko.getRandom().nextInt(200) != 0) {
                 return false;
             }
 
+            // NEW: Only consider climbing if already adjacent to a wall
+            if (gecko.getAdjacentWalls().isEmpty()) {
+                return false;
+            }
+
+            // Existing logic to find a target position on a wall
             targetPos = findWallPos();
             if (targetPos == null) return false;
 
+            // Existing check for other geckos
             List<LeopardGeckoEntity> buddies = gecko.level().getEntitiesOfClass(LeopardGeckoEntity.class,
                     new net.minecraft.world.phys.AABB(targetPos).inflate(1.5D));
-            if (buddies.size() > 1) return false;
+            if (buddies.size() > 1) {
+                return false;
+            }
 
             return true;
         }
@@ -556,14 +578,16 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             gecko.getNavigation().stop();
             chillDuration = 0;
             isAscending = false;
+            gecko.climbCooldown = 600 + gecko.getRandom().nextInt(600); // 30-60 second cooldown (20 ticks per second)
             super.stop();
         }
 
         @Nullable
         private BlockPos findWallPos() {
             BlockPos pos = gecko.blockPosition();
+            // Smaller search radius for walls
             for (int i = 0; i < 20; i++) {
-                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(10) - 5, gecko.getRandom().nextInt(4) - 2, gecko.getRandom().nextInt(10) - 5);
+                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(6) - 3, gecko.getRandom().nextInt(3) - 1, gecko.getRandom().nextInt(6) - 3);
                 for (Direction dir : Direction.Plane.HORIZONTAL) {
                     if (gecko.level().getBlockState(randomPos.relative(dir)).isCollisionShapeFullBlock(gecko.level(), randomPos.relative(dir)) && gecko.level().isEmptyBlock(randomPos.above(2))) {
                         return randomPos;
