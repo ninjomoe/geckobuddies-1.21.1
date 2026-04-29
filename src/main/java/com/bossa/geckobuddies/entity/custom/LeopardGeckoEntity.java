@@ -65,6 +65,7 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     private int climbCooldown; // New field for cooldown
     private boolean wasActivelyClimbing; // New field to track active climbing state for hitbox refresh
+    private boolean goalDrivenClimbing; // Whether climbing is controlled by the goal
 
     public LeopardGeckoEntity(EntityType<? extends TamableAnimal> entityType, Level level) {
         super(entityType, level);
@@ -191,7 +192,31 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
             boolean sleeping = isSleepingTime();
             List<Direction> walls = getAdjacentWalls();
-            this.setClimbing(!sleeping && !walls.isEmpty());
+            // Check if being tempted by a player with spider eye
+            boolean isBeingTempted = false;
+            List<Player> nearbyPlayers = this.level().getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(8.0D));
+            for (Player player : nearbyPlayers) {
+                ItemStack heldItem = player.getMainHandItem();
+                if (heldItem.is(Items.SPIDER_EYE)) {
+                    isBeingTempted = true;
+                    break;
+                }
+            }
+            
+            // Climbing is controlled by goal-driven mode or when being tempted
+            if (goalDrivenClimbing) {
+                // In goal-driven mode, climbing is controlled by the goal
+                // But if sleeping, always stop climbing
+                if (sleeping) {
+                    this.setClimbing(false);
+                }
+            } else if (isBeingTempted) {
+                // When being tempted with food, allow climbing to follow the player
+                this.setClimbing(!sleeping && !walls.isEmpty());
+            } else {
+                // In normal mode, geckos stay on the ground
+                this.setClimbing(false);
+            }
 
             if (!walls.isEmpty() && !sleeping) {
                 Direction bestWall = walls.get(0);
@@ -335,6 +360,10 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
             this.entityData.set(DATA_FLAGS_ID, b1);
             // refreshDimensions() is now handled in tick() based on wasActivelyClimbing
         }
+    }
+
+    public void setGoalDrivenClimbing(boolean value) {
+        this.goalDrivenClimbing = value;
     }
 
 
@@ -496,9 +525,20 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
     static class GeckoClimbGoal extends Goal {
         private final LeopardGeckoEntity gecko;
-        private BlockPos targetPos;
+        private BlockPos targetWallPos;      // The wall position to climb
+        private BlockPos groundTargetPos;    // The ground position to climb down to
         private int chillDuration;
-        private boolean isAscending = false;
+        private ClimbPhase currentPhase = ClimbPhase.IDLE;
+        private int timer;
+
+        private enum ClimbPhase {
+            IDLE,           // Not doing anything
+            APPROACH,       // Moving towards the wall
+            CLIMB_UP,       // Climbing up the wall
+            CHILL,          // Resting at the top
+            CLIMB_DOWN,     // Climbing down to ground
+            RETURN_GROUND   // Moving back to ground level away from wall
+        }
 
         public GeckoClimbGoal(LeopardGeckoEntity gecko) {
             this.gecko = gecko;
@@ -507,23 +547,27 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public boolean canUse() {
-            // Existing checks for sleeping, sitting, cooldown, and random chance
-            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.climbCooldown > 0 || gecko.getRandom().nextInt(200) != 0) {
+            // Only activate when cooldown is done and gecko is idle
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.isInWater()) {
+                return false;
+            }
+            
+            // Don't climb if the gecko is interested in something (being tamed, following owner, etc.)
+            if (gecko.getTarget() != null || gecko.getLastHurtByMob() != null) {
+                return false;
+            }
+            
+            if (gecko.climbCooldown > 0) {
                 return false;
             }
 
-            // NEW: Only consider climbing if already adjacent to a wall
-            if (gecko.getAdjacentWalls().isEmpty()) {
-                return false;
-            }
+            // Find a suitable wall position to climb
+            targetWallPos = findWallPos();
+            if (targetWallPos == null) return false;
 
-            // Existing logic to find a target position on a wall
-            targetPos = findWallPos();
-            if (targetPos == null) return false;
-
-            // Existing check for other geckos
+            // Check if other geckos are already there
             List<LeopardGeckoEntity> buddies = gecko.level().getEntitiesOfClass(LeopardGeckoEntity.class,
-                    new net.minecraft.world.phys.AABB(targetPos).inflate(1.5D));
+                    new net.minecraft.world.phys.AABB(targetWallPos).inflate(1.5D));
             if (buddies.size() > 1) {
                 return false;
             }
@@ -533,68 +577,176 @@ public class LeopardGeckoEntity extends TamableAnimal implements GeoAnimatable {
 
         @Override
         public boolean canContinueToUse() {
-            if (gecko.isSleepingTime() || gecko.isOrderedToSit()) return false;
-            return targetPos != null && (isAscending || !gecko.getNavigation().isDone()) || chillDuration > 0;
+            if (gecko.isSleepingTime() || gecko.isOrderedToSit() || gecko.isInWater()) {
+                return false;
+            }
+            return currentPhase != ClimbPhase.IDLE;
         }
 
         @Override
         public void start() {
-            gecko.forceClimb = true;
-            gecko.getNavigation().moveTo(targetPos.getX(), targetPos.getY(), targetPos.getZ(), 1.0D);
-            chillDuration = 0;
-            isAscending = false;
+            gecko.setGoalDrivenClimbing(true);
+            currentPhase = ClimbPhase.APPROACH;
+            gecko.getNavigation().moveTo(targetWallPos.getX(), targetWallPos.getY(), targetWallPos.getZ(), 1.0D);
+            timer = 0;
         }
 
         @Override
         public void tick() {
-            if (chillDuration > 0) {
-                chillDuration--;
-                gecko.getNavigation().stop();
-                gecko.setDeltaMovement(Vec3.ZERO);
-                return;
-            }
+            timer++;
 
-            if (!isAscending && gecko.getNavigation().isDone()) {
-                isAscending = true;
-                gecko.setDeltaMovement(gecko.getDeltaMovement().add(0, 0.4, 0));
-                targetPos = targetPos.above(2 + gecko.getRandom().nextInt(2));
-                gecko.getNavigation().moveTo(targetPos.getX(), targetPos.getY(), targetPos.getZ(), 1.0D);
-            }
+            switch (currentPhase) {
+                case APPROACH:
+                    // Enable climbing when approaching the wall
+                    gecko.setClimbing(true);
+                    
+                    // Check if we've reached the wall position
+                    if (gecko.getNavigation().isDone() || gecko.distanceToSqr(targetWallPos.getX() + 0.5, targetWallPos.getY(), targetWallPos.getZ() + 0.5) < 2.0) {
+                        // Check if we're adjacent to a wall
+                        if (!gecko.getAdjacentWalls().isEmpty()) {
+                            currentPhase = ClimbPhase.CLIMB_UP;
+                            // Set target higher up the wall
+                            targetWallPos = targetWallPos.above(3 + gecko.getRandom().nextInt(4));
+                            gecko.getNavigation().moveTo(targetWallPos.getX(), targetWallPos.getY(), targetWallPos.getZ(), 1.0D);
+                        } else {
+                            // Can't find wall, abort
+                            stop();
+                        }
+                    }
+                    break;
 
-            if (isAscending) {
-                if (gecko.isClimbing() && gecko.getRandom().nextInt(40) == 0) {
-                    chillDuration = 100 + gecko.getRandom().nextInt(150);
-                }
-                if (gecko.getNavigation().isDone() || gecko.blockPosition().getY() >= targetPos.getY()) {
-                    if (chillDuration <= 0) stop();
-                }
+                case CLIMB_UP:
+                    // Keep climbing flag active
+                    gecko.setClimbing(true);
+                    
+                    // Give a small upward boost to help climbing
+                    if (gecko.onGround() && !gecko.getAdjacentWalls().isEmpty()) {
+                        gecko.setDeltaMovement(gecko.getDeltaMovement().add(0, 0.3, 0));
+                    }
+                    
+                    // Check if we've reached the target height
+                    if (gecko.blockPosition().getY() >= targetWallPos.getY() - 1 || timer > 600) { // 30 seconds max climb
+                        // Start chilling
+                        chillDuration = 100 + gecko.getRandom().nextInt(1100); // 5-60 seconds (100-1200 ticks)
+                        currentPhase = ClimbPhase.CHILL;
+                        gecko.getNavigation().stop();
+                        gecko.setDeltaMovement(Vec3.ZERO);
+                    }
+                    break;
+
+                case CHILL:
+                    // Keep climbing flag active to stay on wall
+                    gecko.setClimbing(true);
+                    gecko.getNavigation().stop();
+                    gecko.setDeltaMovement(Vec3.ZERO);
+                    
+                    chillDuration--;
+                    if (chillDuration <= 0) {
+                        // Time to climb down - find a ground position
+                        groundTargetPos = findGroundPosition();
+                        if (groundTargetPos != null) {
+                            currentPhase = ClimbPhase.CLIMB_DOWN;
+                            gecko.getNavigation().moveTo(groundTargetPos.getX(), groundTargetPos.getY(), groundTargetPos.getZ(), 1.0D);
+                        } else {
+                            // Can't find ground, just stop
+                            stop();
+                        }
+                    }
+                    break;
+
+                case CLIMB_DOWN:
+                    // Keep climbing while descending
+                    gecko.setClimbing(true);
+                    
+                    // Check if we've reached near ground level
+                    if (gecko.onGround() || gecko.blockPosition().getY() <= groundTargetPos.getY() + 1) {
+                        currentPhase = ClimbPhase.RETURN_GROUND;
+                        gecko.getNavigation().moveTo(groundTargetPos.getX(), groundTargetPos.getY(), groundTargetPos.getZ(), 1.0D);
+                    }
+                    break;
+
+                case RETURN_GROUND:
+                    // Still climbing but moving away from wall on ground
+                    gecko.setClimbing(true);
+                    
+                    if (gecko.getNavigation().isDone() || gecko.distanceToSqr(groundTargetPos.getX() + 0.5, groundTargetPos.getY(), groundTargetPos.getZ() + 0.5) < 2.0) {
+                        stop();
+                    }
+                    break;
+
+                case IDLE:
+                default:
+                    break;
             }
         }
 
-
         @Override
         public void stop() {
+            gecko.setGoalDrivenClimbing(false);
+            gecko.setClimbing(false);
             gecko.forceClimb = false;
             gecko.getNavigation().stop();
+            currentPhase = ClimbPhase.IDLE;
             chillDuration = 0;
-            isAscending = false;
-            gecko.climbCooldown = 600 + gecko.getRandom().nextInt(600); // 30-60 second cooldown (20 ticks per second)
+            
+            // Set cooldown: ~5 minutes (6000 ticks = 5 minutes at 20 ticks/second)
+            gecko.climbCooldown = 6000;
+            
             super.stop();
         }
 
         @Nullable
         private BlockPos findWallPos() {
             BlockPos pos = gecko.blockPosition();
-            // Smaller search radius for walls
-            for (int i = 0; i < 20; i++) {
-                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(6) - 3, gecko.getRandom().nextInt(3) - 1, gecko.getRandom().nextInt(6) - 3);
+            // Search for a wall position to climb
+            for (int i = 0; i < 30; i++) {
+                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(8) - 4, 0, gecko.getRandom().nextInt(8) - 4);
                 for (Direction dir : Direction.Plane.HORIZONTAL) {
-                    if (gecko.level().getBlockState(randomPos.relative(dir)).isCollisionShapeFullBlock(gecko.level(), randomPos.relative(dir)) && gecko.level().isEmptyBlock(randomPos.above(2))) {
-                        return randomPos;
+                    BlockPos wallPos = randomPos.relative(dir);
+                    if (gecko.level().getBlockState(wallPos).isCollisionShapeFullBlock(gecko.level(), wallPos)) {
+                        // Check if there's space above to climb
+                        boolean hasSpaceAbove = true;
+                        for (int y = 1; y <= 5; y++) {
+                            if (!gecko.level().isEmptyBlock(randomPos.above(y))) {
+                                hasSpaceAbove = false;
+                                break;
+                            }
+                        }
+                        if (hasSpaceAbove) {
+                            return randomPos;
+                        }
                     }
                 }
             }
             return null;
+        }
+
+        @Nullable
+        private BlockPos findGroundPosition() {
+            BlockPos pos = gecko.blockPosition();
+            // Find a ground position near the gecko to return to
+            for (int i = 0; i < 20; i++) {
+                BlockPos randomPos = pos.offset(gecko.getRandom().nextInt(6) - 3, -gecko.getRandom().nextInt(10), gecko.getRandom().nextInt(6) - 3);
+                
+                // Check if this position has a solid block below it (ground)
+                if (randomPos.getY() > 0) {
+                    BlockPos below = randomPos.below();
+                    if (gecko.level().getBlockState(below).isFaceSturdy(gecko.level(), below, Direction.UP)) {
+                        // Check if the position itself is walkable (air or passable)
+                        if (gecko.level().isEmptyBlock(randomPos) || gecko.level().getBlockState(randomPos).canBeReplaced()) {
+                            return randomPos;
+                        }
+                    }
+                }
+            }
+            // Fallback: just return a position below the current location
+            for (int y = pos.getY() - 1; y > 0; y--) {
+                BlockPos checkPos = new BlockPos(pos.getX(), y, pos.getZ());
+                if (gecko.level().getBlockState(checkPos.below()).isFaceSturdy(gecko.level(), checkPos.below(), Direction.UP)) {
+                    return checkPos;
+                }
+            }
+            return pos.below(5); // Last resort fallback
         }
     }
 }
